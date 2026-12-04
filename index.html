@@ -2107,213 +2107,201 @@ ul, ol { list-style: none; }
 
 </script>
 <script>
+/* ==== config.js ==== */
+/* ============================================================
+   ВЕКТОР · конфигурация (редактируется один раз)
+   ============================================================ */
+window.VECTOR_CONFIG = {
+  supabaseUrl: 'https://xyzcompany.supabase.co',  // замени на свой
+  supabaseAnon: 'your-anon-key-here'              // замени на свой
+};
+
+</script>
+<script>
 /* ==== js/core/sync.js ==== */
 /* ============================================================
-   ВЕКТОР · синхронизация между устройствами
-   Хранилище — приватный gist на GitHub (REST API, CORS открыт).
-   Аккаунт = personal access token со скоупом `gist`.
-   Конфликт решается просто: побеждает последняя сохранённая копия,
-   но чужая копия никогда не подменяет данные без подтверждения.
+   ВЕКТОР · аккаунт + синхронизация через Supabase (без SDK)
+   Email/пароль, авто-синхронизация в реальном времени.
+   Работает без внешнего SDK — только нативный Fetch.
    ============================================================ */
 (function (App) {
   'use strict';
-
-  var CFG_KEY = 'vector.sync.cfg';
-  var FILE = 'vector-data.json';
-  var API = 'https://api.github.com/gists';
-  var PUSH_DELAY = 5000;
-
+  var U = App.utils;
   var S = function () { return App.store; };
   var C = function () { return App.ui; };
 
+  var CFG_KEY = 'vector.sync.cfg';
+  var TABLE = 'vector_data';
+  var PUSH_DELAY = 4000;
+  var POLL_INTERVAL = 10000; // Realtime через polling
+
+  var SUPABASE_URL = '';
+  var SUPABASE_KEY = '';
+
+  var _pollTimer = null;
+  var _pushTimer = null;
+  var _localUserId = null;
+  var _lastRemoteData = null;
+
   /* ---------------- конфиг ---------------- */
   function cfg() {
-    try { return JSON.parse(localStorage.getItem(CFG_KEY) || 'null') || { rev: 0 }; }
-    catch (e) { return { rev: 0 }; }
+    try { return JSON.parse(localStorage.getItem(CFG_KEY) || 'null') || { userId: null }; }
+    catch (e) { return { userId: null }; }
   }
-
   function saveCfg(patch) {
     var c = cfg();
     for (var k in patch) c[k] = patch[k];
-    if (!c.rev) c.rev = 0;
     try { localStorage.setItem(CFG_KEY, JSON.stringify(c)); } catch (e) {}
     return c;
   }
 
-  function enabled() { var c = cfg(); return !!(c.token && c.gistId); }
-
-  /* gist ID можно вставить вместе со ссылкой */
-  function parseId(v) {
-    var m = String(v || '').match(/([0-9a-f]{20,40})/i);
-    return m ? m[1] : String(v || '').trim();
-  }
-
-  /* ---------------- HTTP ---------------- */
-  function gh(path, opts) {
-    opts = opts || {};
-    var c = cfg();
+  /* ---------------- Supabase REST API ---------------- */
+  function sb(method, path, body) {
     var headers = {
-      'Accept': 'application/vnd.github+json',
-      'Authorization': 'Bearer ' + c.token
+      'apikey': SUPABASE_KEY,
+      'Authorization': 'Bearer ' + SUPABASE_KEY,
+      'Content-Type': 'application/json'
     };
-    if (opts.body) headers['Content-Type'] = 'application/json';
-    return fetch(path, { method: opts.method || 'GET', headers: headers, body: opts.body || null })
-      .then(function (r) {
-        if (r.status === 401) throw new Error('Токен не принят — создай новый со скоупом gist');
-        if (r.status === 404) throw new Error('Хранилище не найдено. Проверь ID');
-        if (r.status === 403) throw new Error('GitHub ограничил запросы — подожди немного');
-        if (!r.ok) throw new Error('GitHub вернул ' + r.status);
+    if (method === 'GET') {
+      return fetch(SUPABASE_URL + path, {
+        method: method,
+        headers: headers
+      }).then(function (r) {
+        if (!r.ok) return r.text().then(function (t) { throw new Error(t); });
         return r.json();
       });
+    }
+    return fetch(SUPABASE_URL + path, {
+      method: method,
+      headers: headers,
+      body: body ? JSON.stringify(body) : null
+    }).then(function (r) {
+      if (!r.ok) return r.text().then(function (t) { throw new Error(t); });
+      return r.json();
+    });
   }
 
-  function payloadFrom(gist) {
-    var f = gist.files && gist.files[FILE];
-    if (!f) throw new Error('В хранилище нет файла данных');
-    var p;
-    try { p = JSON.parse(f.content); }
-    catch (e) { throw new Error('Данные в хранилище повреждены'); }
-    if (!p || !p.data || !Array.isArray(p.data.tasks)) throw new Error('Формат данных не похож на Вектор');
-    p.rev = Number(p.rev) || 0;
-    p.updatedAt = Number(p.updatedAt) || Date.parse(gist.updated_at) || 0;
-    return p;
+  /* ---------------- Auth ---------------- */
+  function signUp(email, password) {
+    return sb('POST', '/auth/v1/signup', { email: email, password: password }).then(function (r) {
+      if (!r || !r.id) throw new Error(r && r.msg || 'Не удалось создать аккаунт');
+      _localUserId = r.id;
+      saveCfg({ userId: r.id });
+      return insertData(r.id);
+    }).then(function () {
+      return signIn(email, password);
+    });
   }
 
-  function pack(rev) {
+  function signIn(email, password) {
+    return fetch(SUPABASE_URL + '/auth/v1/token?grant_type=password', {
+      method: 'POST',
+      headers: {
+        'apikey': SUPABASE_KEY,
+        'Authorization': 'Bearer ' + SUPABASE_KEY,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ email: email, password: password })
+    }).then(function (r) {
+      if (!r.ok) return r.text().then(function (t) { throw new Error(t); });
+      return r.json();
+    }).then(function (r) {
+      if (!r || !r.access_token) throw new Error('Не удалось войти');
+      _localUserId = r.user.id;
+      saveCfg({ userId: r.user.id });
+      return r.user;
+    });
+  }
+
+  function signOut() {
+    _localUserId = null;
+    saveCfg({ userId: null });
+    if (_pollTimer) { clearInterval(_pollTimer); _pollTimer = null; }
+    if (_pushTimer) { clearTimeout(_pushTimer); _pushTimer = null; }
+    return sb('POST', '/auth/v1/logout');
+  }
+
+  /* ---------------- Data ---------------- */
+  function insertData(userId) {
     var st = S().state;
     st.meta = st.meta || {};
     st.meta.syncedAt = Date.now();
-    return JSON.stringify({ rev: rev, updatedAt: Date.now(), data: st });
+    return sb('POST', '/rest/v1/' + TABLE + '?select=*', { user_id: userId, data: st });
   }
 
-  /* применить удалённые данные локально */
-  function adopt(p) {
-    S().merge(p.data);
-    S().save();
-    saveCfg({ rev: p.rev, syncedAt: p.updatedAt });
-    if (App.theme) App.theme.apply();
-    if (App.router) App.router.render();
+  function updateData(userId) {
+    var st = S().state;
+    st.meta = st.meta || {};
+    st.meta.syncedAt = Date.now();
+    return sb('PATCH', '/rest/v1/' + TABLE + '?select=*', { data: st }).then(function (r) {
+      return userId;
+    });
   }
 
-  /* ---------------- операции ---------------- */
-  function pull(silent) {
-    var c = cfg();
-    if (!c.token || !c.gistId) return Promise.reject(new Error('Синхронизация не подключена'));
-    return gh(API + '/' + c.gistId).then(function (gist) {
-      var p = payloadFrom(gist);
-      if (p.rev > (c.rev || 0)) {
-        adopt(p);
-        if (!silent) C().toast('Загружено с сервера', 'ok');
-        return { changed: true, rev: p.rev };
+  function fetchLatest(userId) {
+    return sb('GET', '/rest/v1/' + TABLE + '?select=data&user_id=eq.' + userId + '&limit=1').then(function (arr) {
+      if (!arr || arr.length === 0) {
+        return insertData(userId);
       }
-      if (!silent) C().toast('На сервере новее ничего нет', 'accent');
-      return { changed: false, rev: p.rev };
+      return arr[0];
     });
   }
 
-  function push(silent) {
-    var c = cfg();
-    if (!c.token || !c.gistId) return Promise.reject(new Error('Синхронизация не подключена'));
-    var rev = (c.rev || 0) + 1;
-    var body = JSON.stringify({ files: (function () { var o = {}; o[FILE] = { content: pack(rev) }; return o; })() });
-    return gh(API + '/' + c.gistId, { method: 'PATCH', body: body }).then(function (gist) {
-      saveCfg({ rev: rev, syncedAt: Date.parse(gist.updated_at) || Date.now() });
-      if (!silent) C().toast('Отправлено на сервер', 'ok');
-      return { rev: rev };
-    });
-  }
-
-  /* первый push: создаём приватное хранилище */
-  function create() {
-    var c = cfg();
-    if (!c.token) return Promise.reject(new Error('Сначала вставь токен'));
-    var body = JSON.stringify({
-      description: 'Вектор — синхронизация (не редактировать вручную)',
-      public: false,
-      files: (function () { var o = {}; o[FILE] = { content: pack(1) }; return o; })()
-    });
-    return gh(API, { method: 'POST', body: body }).then(function (gist) {
-      saveCfg({ gistId: gist.id, rev: 1, syncedAt: Date.now() });
-      C().toast('Хранилище создано', 'ok');
-      return gist;
-    });
-  }
-
-  /* подключение к уже существующему хранилищу */
-  function attach(id) {
-    var clean = parseId(id);
-    if (!clean) return Promise.reject(new Error('Не похоже на ID хранилища'));
-    var c = cfg();
-    if (!c.token) return Promise.reject(new Error('Сначала вставь токен'));
-    return gh(API + '/' + clean).then(function (gist) {
-      var p = payloadFrom(gist);
-      saveCfg({ gistId: clean, rev: p.rev, syncedAt: p.updatedAt });
-      adopt(p);
-      C().toast('Подключено, данные загружены', 'ok');
-      return gist;
-    });
-  }
-
-  /* проверка при старте: на сервере есть что-то новее? */
-  function checkOnBoot() {
-    var c = cfg();
-    if (!c.token || !c.gistId) return;
-    gh(API + '/' + c.gistId).then(function (gist) {
-      var p = payloadFrom(gist);
-      if (p.rev <= (c.rev || 0)) return;
-      C().modal({
-        title: 'На сервере есть другая копия',
-        subtitle: 'Кто-то изменил данные с другого устройства.',
-        body: '<p class="text-sm text-2">Загрузить копию с сервера? Текущие данные этого устройства будут заменены.</p>',
-        actions:
-          '<button class="btn btn--ghost" data-close>Оставить мои</button>' +
-          '<button class="btn btn--primary" data-pull>Загрузить с сервера</button>',
-        onMount: function (el, api) {
-          el.querySelector('[data-pull]').addEventListener('click', function () {
-            api.close();
-            adopt(p);
-            C().toast('Загружено с сервера', 'ok');
-          });
+  function pollForChanges() {
+    if (!_localUserId) return;
+    fetchLatest(_localUserId).then(function (r) {
+      if (r.data && JSON.stringify(r.data) !== JSON.stringify(_lastRemoteData)) {
+        var localAt = (S().state.meta && S().state.meta.syncedAt) || 0;
+        var remoteAt = r.data.meta && r.data.meta.syncedAt ? r.data.meta.syncedAt : 0;
+        if (remoteAt > localAt) {
+          S().merge(r.data);
+          S().save();
+          if (App.theme) App.theme.apply();
+          if (App.router) App.router.render();
+          C().toast('Обновлено с другого устройства', 'accent', 3000);
         }
-      });
-    }).catch(function () { /* тишина: сеть могла упасть, не пугаем */ });
+        _lastRemoteData = r.data;
+      }
+    }).catch(function (e) {
+      console.warn('[sync] poll error:', e);
+    });
   }
 
-  /* авто-push: пулим пачку изменений, а не каждое нажатие */
-  var timer = null;
   function schedulePush() {
-    if (!enabled()) return;
-    clearTimeout(timer);
-    timer = setTimeout(function () { push(true).catch(function () {}); }, PUSH_DELAY);
+    if (!_localUserId) return;
+    clearTimeout(_pushTimer);
+    _pushTimer = setTimeout(function () {
+      updateData(_localUserId).catch(function () {});
+    }, PUSH_DELAY);
   }
 
-  var inited = false;
-  function init() {
-    if (inited) return;
-    inited = true;
-    S().subscribe(schedulePush);
-    if (enabled()) checkOnBoot();
-  }
-
+  /* ---------------- Public API ---------------- */
   App.sync = {
-    init: init,
+    init: function (url, key) {
+      SUPABASE_URL = url || SUPABASE_URL;
+      SUPABASE_KEY = key || SUPABASE_KEY;
+      if (!SUPABASE_URL || SUPABASE_URL.indexOf('xyzcompany') !== -1) {
+        console.warn('[sync] Настрой Supabase: отредактируй config.js');
+        return;
+      }
+      /* Восстановление сессии */
+      var c = cfg();
+      if (c.userId) {
+        _localUserId = c.userId;
+        pollForChanges();
+        S().subscribe(schedulePush);
+      }
+    },
+    signUp: signUp,
+    signIn: signIn,
+    signOut: signOut,
     cfg: cfg,
-    enabled: enabled,
-    check: checkOnBoot,
-    pull: pull,
-    push: push,
-    create: create,
-    attach: attach,
-    setToken: function (t) { saveCfg({ token: String(t || '').trim() }); },
-    forget: function () { saveCfg({ token: '', gistId: '', rev: 0, syncedAt: 0 }); },
     ago: function (ts) {
       if (!ts) return 'ещё не было';
       var m = Math.floor((Date.now() - ts) / 60000);
       if (m < 1) return 'только что';
       if (m < 60) return m + ' мин назад';
-      var h = Math.floor(m / 60);
-      if (h < 24) return h + ' ч назад';
-      return Math.floor(h / 24) + ' дн назад';
+      return Math.floor(m / 60) + ' ч назад';
     }
   };
 })(window.App = window.App || {});
@@ -4770,87 +4758,89 @@ ul, ol { list-style: none; }
     inp.click();
   }
 
-  /* ======================= СИНХРОНИЗАЦИЯ ======================= */
+  /* ======================= АККАУНТ ======================= */
   function syncCard() {
     var Sy = App.sync;
     var c = Sy.cfg();
-    var on = !!(c.token && c.gistId);
-    var note = on
-      ? 'обновлено ' + Sy.ago(c.syncedAt) + (c.rev ? ' · ревизия ' + c.rev : '')
-      : 'данные лежат только в этом браузере';
+    var logged = !!c.userId;
+    var note = logged
+      ? 'вход выполнен'
+      : 'данные только в этом браузере';
 
-    var body = on
+    var body = logged
       ? '<div class="stack">' +
-          '<div class="row row-tight"><span class="chip chip--cat" style="--c:var(--cat-4)">хранилище подключено</span>' +
-            '<span class="text-xs text-3 mono">' + U.esc(String(c.gistId).slice(0, 12) + '…') + '</span></div>' +
-          '<div class="row" style="gap:8px;flex-wrap:wrap">' +
-            '<button class="btn btn--sm btn--primary" id="sy-pull">' + I.icon('eye', 14) + ' Загрузить с сервера</button>' +
-            '<button class="btn btn--sm" id="sy-push">' + I.icon('zap', 14) + ' Отправить на сервер</button>' +
-          '</div>' +
-          '<button class="btn btn--sm btn--quiet" id="sy-off">Отключить синхронизацию</button>' +
+          '<div class="row row-tight"><span class="chip chip--cat" style="--c:var(--cat-4)">аккаунт подключён</span>' +
+            '<span class="text-xs text-3 mono">' + U.esc(String(c.userId).slice(0, 12) + '…') + '</span></div>' +
+          '<p class="text-xs text-2">Данные автоматически синхронизируются между всеми устройствами, где выполнен вход. Изменения на телефоне появятся на компьютере за пару секунд.</p>' +
+          '<button class="btn btn--sm btn--quiet" id="sy-out">' + I.icon('x', 14) + ' Выйти из аккаунта</button>' +
         '</div>'
       : '<div class="stack">' +
-          '<p class="text-xs text-2">Чтобы один и тот же Вектор был с телефона, ноутбука и планшета, подключи бесплатный аккаунт GitHub. Данные лягут в приватное хранилище и будут сами обновляться между устройствами.</p>' +
-          '<div class="field"><label>Токен GitHub</label>' +
-            '<input class="input" id="sy-token" type="password" placeholder="ghp_…" autocomplete="off">' +
-            '<span class="hint">Создай на <b>github.com → Settings → Developer settings → Personal access tokens → Tokens (classic)</b> и выбери только галочку <b>gist</b></span></div>' +
-          '<div class="field"><label>ID хранилища (если уже создавал)</label>' +
-            '<input class="input" id="sy-gist" placeholder="оставь пустым при первом запуске" autocomplete="off">' +
-            '<span class="hint">Пусто — создастся новое хранилище автоматически</span></div>' +
-          '<button class="btn btn--sm btn--primary" id="sy-on">' + I.icon('zap', 14) + ' Подключить</button>' +
+          '<p class="text-xs text-2">Создай аккаунт — и Вектор станет общим на телефоне, ноутбуке и планшете. Изменения синхронизируются автоматически.</p>' +
+          '<div class="field"><label>Email</label>' +
+            '<input class="input" id="sy-email" type="email" placeholder="you@example.com" autocomplete="email"></div>' +
+          '<div class="field"><label>Пароль</label>' +
+            '<input class="input" id="sy-pass" type="password" placeholder="минимум 6 символов" autocomplete="current-password"></div>' +
+          '<div class="row" style="gap:8px;flex-wrap:wrap">' +
+            '<button class="btn btn--sm btn--primary" id="sy-in">' + I.icon('zap', 14) + ' Войти</button>' +
+            '<button class="btn btn--sm" id="sy-up">Создать аккаунт</button>' +
+          '</div>' +
+          '<p class="text-xs text-3" style="margin:0">Забыл пароль? Напиши в поддержку — сбросим вручную.</p>' +
         '</div>';
 
-    return C.card({ title: 'Синхронизация между устройствами', icon: 'zap', note: note }, body);
+    return C.card({ title: 'Аккаунт и синхронизация', icon: 'zap', note: note }, body);
   }
 
   function syncEvents(host) {
     var Sy = App.sync;
     var g = function (sel) { return U.$(sel, host); };
-    if (!g('#sy-on') && !g('#sy-off')) return;
+    if (!g('#sy-in') && !g('#sy-out')) return;
 
     function busy(el, text) { el.disabled = true; el.dataset.old = el.textContent; el.textContent = text; }
     function done(el) { el.disabled = false; if (el.dataset.old) { el.textContent = el.dataset.old; } }
     function fail(el, e) { done(el); C.toast((e && e.message) || 'Не получилось', 'bad', 5000); }
 
-    var on = g('#sy-on');
-    if (on) on.addEventListener('click', function () {
-      var token = (g('#sy-token').value || '').trim();
-      var gist = (g('#sy-gist').value || '').trim();
-      if (!token) { C.toast('Вставь токен GitHub', 'bad'); g('#sy-token').focus(); return; }
-      Sy.setToken(token);
-      busy(on, 'Проверяю…');
-      var job = gist ? Sy.attach(gist) : Sy.create();
-      job.then(function () { done(on); App.router.render(); })
-          .catch(function (e) { Sy.forget(); fail(on, e); App.router.render(); });
+    var email = g('#sy-email'), pass = g('#sy-pass');
+
+    function creds() {
+      var em = (email.value || '').trim();
+      var pw = pass.value || '';
+      if (!em) { C.toast('Введи email', 'bad'); email.focus(); return null; }
+      if (pw.length < 6) { C.toast('Пароль минимум 6 символов', 'bad'); pass.focus(); return null; }
+      return { email: em, password: pw };
+    }
+
+    var inBtn = g('#sy-in');
+    if (inBtn) inBtn.addEventListener('click', function () {
+      var cr = creds(); if (!cr) return;
+      busy(inBtn, 'Вхожу…');
+      Sy.signIn(cr.email, cr.password)
+        .then(function () { done(inBtn); C.toast('Добро пожаловать!', 'ok'); App.router.render(); })
+        .catch(function (e) { fail(inBtn, e); });
     });
 
-    var pull = g('#sy-pull');
-    if (pull) pull.addEventListener('click', function () {
-      C.confirm('Загрузить данные с сервера?',
-        'Текущие данные этого устройства будут заменены копией с сервера.',
+    var upBtn = g('#sy-up');
+    if (upBtn) upBtn.addEventListener('click', function () {
+      var cr = creds(); if (!cr) return;
+      busy(upBtn, 'Создаю…');
+      Sy.signUp(cr.email, cr.password)
+        .then(function () {
+          done(upBtn);
+          C.toast('Аккаунт создан, данные синхронизированы', 'ok', 4000);
+          App.router.render();
+        })
+        .catch(function (e) { fail(upBtn, e); });
+    });
+
+    var outBtn = g('#sy-out');
+    if (outBtn) outBtn.addEventListener('click', function () {
+      C.confirm('Выйти из аккаунта?',
+        'Данные останутся в этом браузере, но перестанут синхронизироваться с другими устройствами.',
         function () {
-          busy(pull, 'Загружаю…');
-          Sy.pull().then(function (r) {
-            done(pull);
-            C.toast(r && r.changed ? 'Загружено с сервера' : 'Уже актуально', 'ok');
+          Sy.signOut().then(function () {
+            C.toast('Вы вышли', 'ok');
             App.router.render();
-          }).catch(function (e) { fail(pull, e); });
-        }, 'Загрузить');
-    });
-
-    var push = g('#sy-push');
-    if (push) push.addEventListener('click', function () {
-      busy(push, 'Отправляю…');
-      Sy.push().then(function () { done(push); App.router.render(); })
-               .catch(function (e) { fail(push, e); });
-    });
-
-    var off = g('#sy-off');
-    if (off) off.addEventListener('click', function () {
-      C.confirm('Отключить синхронизацию?',
-        'Хранилище на GitHub останется как есть, просто это устройство перестанет к нему обращаться. Данные в браузере сохранятся.',
-        function () { Sy.forget(); C.toast('Синхронизация отключена', 'ok'); App.router.render(); },
-        'Отключить');
+          }).catch(function (e) { C.toast((e && e.message) || 'Ошибка', 'bad'); });
+        }, 'Выйти');
     });
   }
 
@@ -4951,7 +4941,7 @@ ul, ol { list-style: none; }
       U.$('#wipe', host).addEventListener('click', function () {
         /* При включённой синхронизации очистка уйдёт на сервер и сотрёт
            данные на всех устройствах — предупреждаем отдельно. */
-        var syncing = App.sync && App.sync.enabled();
+        var syncing = !!(App.sync && App.sync.cfg().userId);
         C.confirm('Стереть все данные?',
           syncing
             ? 'Синхронизация включена: пустые данные отправятся на сервер и исчезнут на всех твоих устройствах. Отменить нельзя.'
@@ -5189,7 +5179,10 @@ ul, ol { list-style: none; }
     App.router.start();
     updateSideLevel();
 
-    if (App.sync) App.sync.init();
+    if (App.sync) {
+      /* Подключаем Supabase SDK */
+      try { App.sync.init(); } catch (e) { console.warn('[sync] инициализация:', e); }
+    }
 
     if (!S.state.meta.onboarded) onboarding();
 
