@@ -2109,193 +2109,307 @@ ul, ol { list-style: none; }
 <script>
 /* ==== config.js ==== */
 /* ============================================================
-   ВЕКТОР · конфигурация (редактируется один раз)
+   ВЕКТОР · конфигурация Supabase (редактируется один раз)
+   Publishable-ключ публичный: доступ к строкам ограничивает
+   политика Row Level Security (auth.uid() = user_id).
    ============================================================ */
 window.VECTOR_CONFIG = {
-  supabaseUrl: 'https://xyzcompany.supabase.co',  // замени на свой
-  supabaseAnon: 'your-anon-key-here'              // замени на свой
+  supabaseUrl: 'https://ahbrkfsvwvtddbtzjmdq.supabase.co',
+  supabaseAnon: 'sb_publishable_wLHyM_Ogy9_KXl87165qSg_9_UyUPpl'
 };
 
 </script>
 <script>
 /* ==== js/core/sync.js ==== */
 /* ============================================================
-   ВЕКТОР · аккаунт + синхронизация через Supabase (без SDK)
-   Email/пароль, авто-синхронизация в реальном времени.
-   Работает без внешнего SDK — только нативный Fetch.
+   ВЕКТОР · аккаунт + синхронизация через Supabase REST
+   Без внешнего SDK: только fetch. Email + пароль.
    ============================================================ */
 (function (App) {
   'use strict';
-  var U = App.utils;
+
   var S = function () { return App.store; };
   var C = function () { return App.ui; };
 
-  var CFG_KEY = 'vector.sync.cfg';
+  var SESSION_KEY = 'vector.sync.session';
   var TABLE = 'vector_data';
   var PUSH_DELAY = 4000;
-  var POLL_INTERVAL = 10000; // Realtime через polling
+  var POLL_INTERVAL = 8000;
 
-  var SUPABASE_URL = '';
-  var SUPABASE_KEY = '';
+  var BASE = '';
+  var ANON = '';
+  /* Заглушка из config.js — пока она не заменена, синхронизация выключена */
+  var PLACEHOLDER = 'REPLACE_ME';
 
-  var _pollTimer = null;
   var _pushTimer = null;
-  var _localUserId = null;
-  var _lastRemoteData = null;
+  var _pollTimer = null;
+  var _lastRemote = null;
+  var _busy = false;
 
-  /* ---------------- конфиг ---------------- */
-  function cfg() {
-    try { return JSON.parse(localStorage.getItem(CFG_KEY) || 'null') || { userId: null }; }
-    catch (e) { return { userId: null }; }
+  /* ---------------- сессия ---------------- */
+  function session() {
+    try { return JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); }
+    catch (e) { return null; }
   }
-  function saveCfg(patch) {
-    var c = cfg();
-    for (var k in patch) c[k] = patch[k];
-    try { localStorage.setItem(CFG_KEY, JSON.stringify(c)); } catch (e) {}
-    return c;
+  function saveSession(s) {
+    try {
+      if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+      else localStorage.removeItem(SESSION_KEY);
+    } catch (e) {}
+  }
+  function userId() { var s = session(); return s ? s.userId : null; }
+
+  /* Адрес проекта вписан и это не заглушка */
+  function configured() {
+    return !!BASE && BASE.indexOf(PLACEHOLDER) === -1 && /^https:\/\//.test(BASE) && !!ANON;
   }
 
-  /* ---------------- Supabase REST API ---------------- */
-  function sb(method, path, body) {
-    var headers = {
-      'apikey': SUPABASE_KEY,
-      'Authorization': 'Bearer ' + SUPABASE_KEY,
-      'Content-Type': 'application/json'
-    };
-    if (method === 'GET') {
-      return fetch(SUPABASE_URL + path, {
-        method: method,
-        headers: headers
-      }).then(function (r) {
-        if (!r.ok) return r.text().then(function (t) { throw new Error(t); });
-        return r.json();
-      });
-    }
-    return fetch(SUPABASE_URL + path, {
-      method: method,
+  /* ---------------- HTTP ---------------- */
+  function raw(path, opts) {
+    opts = opts || {};
+    var headers = { 'apikey': ANON, 'Content-Type': 'application/json' };
+    if (opts.token) headers['Authorization'] = 'Bearer ' + opts.token;
+    else headers['Authorization'] = 'Bearer ' + ANON;
+
+    return fetch(BASE + path, {
+      method: opts.method || 'GET',
       headers: headers,
-      body: body ? JSON.stringify(body) : null
+      body: opts.body ? JSON.stringify(opts.body) : null
     }).then(function (r) {
-      if (!r.ok) return r.text().then(function (t) { throw new Error(t); });
-      return r.json();
+      return r.text().then(function (t) {
+        var data = null;
+        try { data = t ? JSON.parse(t) : null; } catch (e) { data = t; }
+        if (!r.ok) {
+          var msg = (data && (data.msg || data.error_description || data.message || data.hint)) || ('Ошибка ' + r.status);
+          var err = new Error(msg);
+          err.status = r.status;
+          err.code = data && (data.error_code || data.code);
+          throw err;
+        }
+        return data;
+      });
+    });
+  }
+
+  /* токен живёт 1 час — обновляем заранее */
+  function validToken() {
+    var s = session();
+    if (!s) return Promise.reject(new Error('Нужно войти в аккаунт'));
+    if (s.expiresAt && Date.now() < s.expiresAt - 60000) return Promise.resolve(s.accessToken);
+    if (!s.refreshToken) return Promise.reject(new Error('Сессия истекла — войди снова'));
+
+    return raw('/auth/v1/token?grant_type=refresh_token', {
+      method: 'POST',
+      body: { refresh_token: s.refreshToken }
+    }).then(function (r) {
+      if (!r || !r.access_token) throw new Error('Не удалось обновить сессию');
+      var fresh = {
+        userId: (r.user && r.user.id) || s.userId,
+        email: (r.user && r.user.email) || s.email,
+        accessToken: r.access_token,
+        refreshToken: r.refresh_token || s.refreshToken,
+        expiresAt: Date.now() + ((r.expires_in || 3600) * 1000)
+      };
+      saveSession(fresh);
+      return fresh.accessToken;
+    });
+  }
+
+  function api(path, opts) {
+    opts = opts || {};
+    return validToken().then(function (token) {
+      opts.token = token;
+      return raw(path, opts);
     });
   }
 
   /* ---------------- Auth ---------------- */
   function signUp(email, password) {
-    return sb('POST', '/auth/v1/signup', { email: email, password: password }).then(function (r) {
-      if (!r || !r.id) throw new Error(r && r.msg || 'Не удалось создать аккаунт');
-      _localUserId = r.id;
-      saveCfg({ userId: r.id });
-      return insertData(r.id);
-    }).then(function () {
-      return signIn(email, password);
-    });
+    return raw('/auth/v1/signup', { method: 'POST', body: { email: email, password: password } })
+      .then(function (r) {
+        if (!r) throw new Error('Пустой ответ сервера');
+        if (!r.access_token) {
+          throw new Error('Аккаунт создан. Подтверди email по ссылке из письма, потом нажми «Войти».');
+        }
+        var s = {
+          userId: r.user.id,
+          email: r.user.email || email,
+          accessToken: r.access_token,
+          refreshToken: r.refresh_token,
+          expiresAt: Date.now() + ((r.expires_in || 3600) * 1000)
+        };
+        saveSession(s);
+        return syncAfterLogin(s.userId);
+      });
   }
 
   function signIn(email, password) {
-    return fetch(SUPABASE_URL + '/auth/v1/token?grant_type=password', {
+    return raw('/auth/v1/token?grant_type=password', {
       method: 'POST',
-      headers: {
-        'apikey': SUPABASE_KEY,
-        'Authorization': 'Bearer ' + SUPABASE_KEY,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ email: email, password: password })
-    }).then(function (r) {
-      if (!r.ok) return r.text().then(function (t) { throw new Error(t); });
-      return r.json();
+      body: { email: email, password: password }
     }).then(function (r) {
       if (!r || !r.access_token) throw new Error('Не удалось войти');
-      _localUserId = r.user.id;
-      saveCfg({ userId: r.user.id });
-      return r.user;
+      var s = {
+        userId: r.user.id,
+        email: r.user.email || email,
+        accessToken: r.access_token,
+        refreshToken: r.refresh_token,
+        expiresAt: Date.now() + ((r.expires_in || 3600) * 1000)
+      };
+      saveSession(s);
+      return syncAfterLogin(s.userId);
     });
   }
 
   function signOut() {
-    _localUserId = null;
-    saveCfg({ userId: null });
-    if (_pollTimer) { clearInterval(_pollTimer); _pollTimer = null; }
-    if (_pushTimer) { clearTimeout(_pushTimer); _pushTimer = null; }
-    return sb('POST', '/auth/v1/logout');
+    var s = session();
+    stopPolling();
+    clearTimeout(_pushTimer);
+    _lastRemote = null;
+    saveSession(null);
+    if (!s) return Promise.resolve();
+    return raw('/auth/v1/logout', { method: 'POST', token: s.accessToken })
+      .catch(function () { /* токен мог уже истечь */ });
   }
 
   /* ---------------- Data ---------------- */
-  function insertData(userId) {
+  function pack() {
     var st = S().state;
     st.meta = st.meta || {};
     st.meta.syncedAt = Date.now();
-    return sb('POST', '/rest/v1/' + TABLE + '?select=*', { user_id: userId, data: st });
+    return st;
   }
 
-  function updateData(userId) {
-    var st = S().state;
-    st.meta = st.meta || {};
-    st.meta.syncedAt = Date.now();
-    return sb('PATCH', '/rest/v1/' + TABLE + '?select=*', { data: st }).then(function (r) {
-      return userId;
+  function selectRow(uid) {
+    return api('/rest/v1/' + TABLE + '?select=*&user_id=eq.' + uid + '&limit=1')
+      .then(function (rows) { return rows && rows[0] ? rows[0] : null; });
+  }
+
+  function ensureRow(uid) {
+    return selectRow(uid).then(function (row) {
+      if (row) return row;
+      return api('/rest/v1/' + TABLE, {
+        method: 'POST',
+        body: { user_id: uid, data: pack() }
+      }).then(function () { return null; });
     });
   }
 
-  function fetchLatest(userId) {
-    return sb('GET', '/rest/v1/' + TABLE + '?select=data&user_id=eq.' + userId + '&limit=1').then(function (arr) {
-      if (!arr || arr.length === 0) {
-        return insertData(userId);
+  /* После входа: если на сервере уже есть данные и они новее — берём их.
+     Иначе отправляем локальные (первое устройство). */
+  function syncAfterLogin(uid) {
+    return ensureRow(uid).then(function (row) {
+      if (!row || !row.data) { _lastRemote = null; return 'pushed'; }
+      var remoteAt = (row.data.meta && row.data.meta.syncedAt) || 0;
+      var localAt = (S().state.meta && S().state.meta.syncedAt) || 0;
+      var remoteHasData = (row.data.tasks || []).length + (row.data.habits || []).length > 0;
+      var localHasData = (S().state.tasks || []).length + (S().state.habits || []).length > 0;
+
+      if (remoteHasData && (!localHasData || remoteAt > localAt + 1000)) {
+        adopt(row.data);
+        _lastRemote = null;
+        return 'pulled';
       }
-      return arr[0];
+      if (localHasData && !remoteHasData) {
+        return pushNow().then(function () { return 'pushed'; });
+      }
+      _lastRemote = null;
+      return 'kept';
     });
   }
 
-  function pollForChanges() {
-    if (!_localUserId) return;
-    fetchLatest(_localUserId).then(function (r) {
-      if (r.data && JSON.stringify(r.data) !== JSON.stringify(_lastRemoteData)) {
-        var localAt = (S().state.meta && S().state.meta.syncedAt) || 0;
-        var remoteAt = r.data.meta && r.data.meta.syncedAt ? r.data.meta.syncedAt : 0;
-        if (remoteAt > localAt) {
-          S().merge(r.data);
-          S().save();
-          if (App.theme) App.theme.apply();
-          if (App.router) App.router.render();
-          C().toast('Обновлено с другого устройства', 'accent', 3000);
-        }
-        _lastRemoteData = r.data;
-      }
-    }).catch(function (e) {
-      console.warn('[sync] poll error:', e);
+  function pushNow() {
+    var uid = userId();
+    if (!uid) return Promise.reject(new Error('Нужно войти в аккаунт'));
+    return api('/rest/v1/' + TABLE + '?user_id=eq.' + uid, {
+      method: 'PATCH',
+      body: { data: pack() }
     });
   }
 
   function schedulePush() {
-    if (!_localUserId) return;
+    if (!userId()) return;
     clearTimeout(_pushTimer);
     _pushTimer = setTimeout(function () {
-      updateData(_localUserId).catch(function () {});
+      pushNow().catch(function (e) { console.warn('[sync] push:', e.message); });
     }, PUSH_DELAY);
+  }
+
+  function adopt(data) {
+    S().merge(data);
+    S().save();
+    if (App.theme) App.theme.apply();
+    if (App.router) App.router.render();
+  }
+
+  function poll() {
+    var uid = userId();
+    if (!uid || _busy) return;
+    _busy = true;
+    selectRow(uid).then(function (row) {
+      _busy = false;
+      if (!row || !row.data) return;
+      var remoteAt = (row.data.meta && row.data.meta.syncedAt) || 0;
+      var localAt = (S().state.meta && S().state.meta.syncedAt) || 0;
+      var stamp = JSON.stringify(row.data).length + ':' + remoteAt;
+      if (_lastRemote === stamp) return;
+      _lastRemote = stamp;
+      if (remoteAt > localAt + 1000) {
+        adopt(row.data);
+        C().toast('Обновлено с другого устройства', 'accent', 2500);
+      }
+    }).catch(function (e) {
+      _busy = false;
+      if (e.status === 401) { saveSession(null); stopPolling(); }
+    });
+  }
+
+  function startPolling() {
+    stopPolling();
+    if (!userId()) return;
+    poll();
+    _pollTimer = setInterval(poll, POLL_INTERVAL);
+  }
+
+  function stopPolling() {
+    if (_pollTimer) { clearInterval(_pollTimer); _pollTimer = null; }
   }
 
   /* ---------------- Public API ---------------- */
   App.sync = {
     init: function (url, key) {
-      SUPABASE_URL = url || SUPABASE_URL;
-      SUPABASE_KEY = key || SUPABASE_KEY;
-      if (!SUPABASE_URL || SUPABASE_URL.indexOf('xyzcompany') !== -1) {
-        console.warn('[sync] Настрой Supabase: отредактируй config.js');
+      BASE = String(url || '').replace(/\/+$/, '');
+      ANON = key || '';
+      if (!configured()) {
+        console.warn('[sync] Заполни config.js: supabaseUrl и supabaseAnon');
         return;
       }
-      /* Восстановление сессии */
-      var c = cfg();
-      if (c.userId) {
-        _localUserId = c.userId;
-        pollForChanges();
-        S().subscribe(schedulePush);
-      }
+      /* Подписка на изменения: schedulePush сам проверяет, есть ли вход */
+      S().subscribe(schedulePush);
+
+      /* Опрос всегда крутится, но без сессии мгновенно выходит */
+      if (!_pollTimer) _pollTimer = setInterval(poll, POLL_INTERVAL);
+      if (userId()) poll();
     },
     signUp: signUp,
     signIn: signIn,
     signOut: signOut,
-    cfg: cfg,
+    pushNow: pushNow,
+    pullNow: function () {
+      var uid = userId();
+      if (!uid) return Promise.reject(new Error('Нужно войти в аккаунт'));
+      return selectRow(uid).then(function (row) {
+        if (row && row.data) { adopt(row.data); return true; }
+        return false;
+      });
+    },
+    startPolling: startPolling,
+    stopPolling: stopPolling,
+    cfg: function () {
+      var s = session();
+      return { userId: s ? s.userId : null, email: s ? s.email : null };
+    },
+    ready: function () { return configured(); },
     ago: function (ts) {
       if (!ts) return 'ещё не было';
       var m = Math.floor((Date.now() - ts) / 60000);
@@ -4763,15 +4877,20 @@ window.VECTOR_CONFIG = {
     var Sy = App.sync;
     var c = Sy.cfg();
     var logged = !!c.userId;
-    var note = logged
-      ? 'вход выполнен'
-      : 'данные только в этом браузере';
+    var ready = Sy.ready();
+
+    if (!ready) {
+      return C.card({ title: 'Аккаунт и синхронизация', icon: 'zap', note: 'сервер не настроен' },
+        '<p class="text-xs text-2" style="margin:0">Синхронизация появится сразу, как будет подключён сервер. Сейчас данные лежат только в этом браузере — пользуйся экспортом JSON.</p>');
+    }
+
+    var note = logged ? (c.email || 'вход выполнен') : 'данные только в этом браузере';
 
     var body = logged
       ? '<div class="stack">' +
-          '<div class="row row-tight"><span class="chip chip--cat" style="--c:var(--cat-4)">аккаунт подключён</span>' +
-            '<span class="text-xs text-3 mono">' + U.esc(String(c.userId).slice(0, 12) + '…') + '</span></div>' +
-          '<p class="text-xs text-2">Данные автоматически синхронизируются между всеми устройствами, где выполнен вход. Изменения на телефоне появятся на компьютере за пару секунд.</p>' +
+          '<div class="row row-tight"><span class="chip chip--cat" style="--c:var(--cat-4)">синхронизация включена</span>' +
+            '<span class="text-xs text-3 mono">' + U.esc(c.email || '') + '</span></div>' +
+          '<p class="text-xs text-2">Войди в этот аккаунт на телефоне или ноутбуке — данные появятся там сами, в течение нескольких секунд. Последнее изменение побеждает.</p>' +
           '<button class="btn btn--sm btn--quiet" id="sy-out">' + I.icon('x', 14) + ' Выйти из аккаунта</button>' +
         '</div>'
       : '<div class="stack">' +
@@ -4781,10 +4900,9 @@ window.VECTOR_CONFIG = {
           '<div class="field"><label>Пароль</label>' +
             '<input class="input" id="sy-pass" type="password" placeholder="минимум 6 символов" autocomplete="current-password"></div>' +
           '<div class="row" style="gap:8px;flex-wrap:wrap">' +
-            '<button class="btn btn--sm btn--primary" id="sy-in">' + I.icon('zap', 14) + ' Войти</button>' +
+            '<button class="btn btn--sm btn--primary" id="sy-in">Войти</button>' +
             '<button class="btn btn--sm" id="sy-up">Создать аккаунт</button>' +
           '</div>' +
-          '<p class="text-xs text-3" style="margin:0">Забыл пароль? Напиши в поддержку — сбросим вручную.</p>' +
         '</div>';
 
     return C.card({ title: 'Аккаунт и синхронизация', icon: 'zap', note: note }, body);
@@ -4809,12 +4927,18 @@ window.VECTOR_CONFIG = {
       return { email: em, password: pw };
     }
 
+    function loginMsg(res) {
+      if (res === 'pulled') return 'Вошёл, загружено с сервера';
+      if (res === 'pushed') return 'Вошёл, данные отправлены на сервер';
+      return 'Готово';
+    }
+
     var inBtn = g('#sy-in');
     if (inBtn) inBtn.addEventListener('click', function () {
       var cr = creds(); if (!cr) return;
       busy(inBtn, 'Вхожу…');
       Sy.signIn(cr.email, cr.password)
-        .then(function () { done(inBtn); C.toast('Добро пожаловать!', 'ok'); App.router.render(); })
+        .then(function (res) { done(inBtn); C.toast(loginMsg(res), 'ok'); App.router.render(); })
         .catch(function (e) { fail(inBtn, e); });
     });
 
@@ -4823,11 +4947,7 @@ window.VECTOR_CONFIG = {
       var cr = creds(); if (!cr) return;
       busy(upBtn, 'Создаю…');
       Sy.signUp(cr.email, cr.password)
-        .then(function () {
-          done(upBtn);
-          C.toast('Аккаунт создан, данные синхронизированы', 'ok', 4000);
-          App.router.render();
-        })
+        .then(function (res) { done(upBtn); C.toast(loginMsg(res), 'ok', 4000); App.router.render(); })
         .catch(function (e) { fail(upBtn, e); });
     });
 
@@ -4900,7 +5020,7 @@ window.VECTOR_CONFIG = {
 
           C.card({ title: 'Как это устроено', icon: 'book' },
             '<div class="howto">' +
-              '<p><b>Данные.</b> Всё лежит в localStorage под ключом <code>vector.v1</code>. Чистка данных браузера = потеря данных, поэтому держи включённую синхронизацию или делай экспорт. Токен хранится отдельно (<code>vector.sync.cfg</code>) и в экспорт не попадает.</p>' +
+              '<p><b>Данные.</b> Всё лежит в localStorage под ключом <code>vector.v1</code>. Чистка данных браузера = потеря данных, поэтому держи включённую синхронизацию или делай экспорт. Токен аккаунта хранится отдельно (<code>vector.sync.session</code>) и в экспорт не попадает.</p>' +
               '<p><b>Прогресс дня</b> = (выполненные задачи + выполненные привычки) ÷ (все запланированные). Вес одинаковый, чтобы день был честным.</p>' +
               '<p><b>Серия</b> растёт, если день закрыт не ниже порога «продуктивный день». Пустые дни (без плана) серию не ломают.</p>' +
               '<p><b>Прогресс цели</b> считается по цепочке: измерение → дочерние цели → связанные задачи → ручной %. Поэтому большую цель достаточно разбить на шаги, и процент посчитается сам.</p>' +
@@ -5176,13 +5296,17 @@ window.VECTOR_CONFIG = {
     S.subscribe(function () { updateSideLevel(); });
 
     buildNav();
+
+    /* Синхронизация настраивается ДО первого рендера: карточка аккаунта
+       в настройках спрашивает App.sync.ready() во время отрисовки. */
+    if (App.sync) {
+      var conf = window.VECTOR_CONFIG || {};
+      try { App.sync.init(conf.supabaseUrl, conf.supabaseAnon); }
+      catch (e) { console.warn('[sync] инициализация:', e); }
+    }
+
     App.router.start();
     updateSideLevel();
-
-    if (App.sync) {
-      /* Подключаем Supabase SDK */
-      try { App.sync.init(); } catch (e) { console.warn('[sync] инициализация:', e); }
-    }
 
     if (!S.state.meta.onboarded) onboarding();
 
