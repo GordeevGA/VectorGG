@@ -1625,9 +1625,21 @@ ul, ol { list-style: none; }
       s.settings = Object.assign(base.settings, d.settings || {});
       s.xp = { total: (d.xp && d.xp.total) || 0, log: (d.xp && d.xp.log) || [] };
       s.meta = Object.assign(base.meta, d.meta || {});
+      /* Онбординг не показываем повторно: если флаг уже стоял или данные
+         пришли с сервера, значит пользователь приложением уже пользуется. */
+      var hadOnboarded = !!(this.state && this.state.meta && this.state.meta.onboarded);
+      if (hadOnboarded) s.meta.onboarded = true;
       this.state = s;
       this.migrate();
       return s;
+    },
+
+    /* Есть ли хоть какие-то пользовательские данные */
+    hasData: function () {
+      var st = this.state || {};
+      return (st.tasks || []).length + (st.habits || []).length + (st.goals || []).length +
+        (st.notes || []).length + Object.keys(st.retros || {}).length +
+        Object.keys(st.thoughts || {}).length > 0;
     },
 
     resetAll: function () {
@@ -2337,6 +2349,8 @@ window.VECTOR_CONFIG = {
 
   function adopt(data) {
     S().merge(data);
+    /* Данные пришли с сервера — приложение уже настроено, онбординг не нужен */
+    S().state.meta.onboarded = true;
     S().save();
     if (App.theme) App.theme.apply();
     if (App.router) App.router.render();
@@ -5308,7 +5322,27 @@ window.VECTOR_CONFIG = {
     App.router.start();
     updateSideLevel();
 
-    if (!S.state.meta.onboarded) onboarding();
+    /* Онбординг — только для действительно пустого приложения.
+       Если данные уже есть (локально или с сервера), флаг просто досстанавливаем. */
+    if (!S.state.meta.onboarded) {
+      if (S.hasData()) {
+        S.state.meta.onboarded = true;
+        S.save();
+      } else if (App.sync && App.sync.cfg().userId) {
+        /* Пусто, но есть вход в аккаунт: сначала подтягиваем данные с сервера,
+           чтобы не спрашивать «с чего начать» у того, кто уже всё заполнил. */
+        App.sync.pullNow().catch(function () {}).then(function () {
+          if (S.hasData()) {
+            S.state.meta.onboarded = true;
+            S.save();
+          } else {
+            onboarding();
+          }
+        });
+      } else {
+        onboarding();
+      }
+    }
 
     /* горячие клавиши */
     document.addEventListener('keydown', function (e) {
