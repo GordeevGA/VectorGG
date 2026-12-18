@@ -1006,6 +1006,101 @@ ul, ol { list-style: none; }
 }
 .side-lvl-x { font-size: 10px; color: var(--text-3); margin-top: 3px; font-family: var(--font-num); }
 
+/* ---------- Таблица лидеров ---------- */
+.lb-table { display: flex; flex-direction: column; gap: 2px; }
+.lb-row {
+  display: grid;
+  grid-template-columns: 34px 34px minmax(90px, 1fr) repeat(4, 50px) 74px;
+  gap: var(--sp-2); align-items: center;
+  padding: 8px var(--sp-2); border-radius: var(--r-sm);
+  font-size: var(--fs-sm); transition: background var(--t-fast);
+  overflow: hidden;
+}
+.lb-row:not(.lb-head):hover { background: var(--surface-2); }
+.lb-row.me { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.lb-head {
+  font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .05em;
+  color: var(--text-3); font-weight: 700; border-bottom: 1px solid var(--line);
+  border-radius: 0; padding-bottom: 6px;
+}
+.lb-head span { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.lb-place {
+  width: 26px; height: 26px; border-radius: var(--r-xs);
+  display: inline-flex; align-items: center; justify-content: center; gap: 2px;
+  font-family: var(--font-num); font-weight: 800; font-size: var(--fs-sm);
+  background: var(--surface-3); color: var(--text-2);
+}
+.lb-place svg { width: 12px; height: 12px; }
+.lb-place.gold { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn); }
+.lb-place.silver { background: color-mix(in srgb, var(--text-3) 22%, transparent); color: var(--text); }
+.lb-place.bronze { background: color-mix(in srgb, var(--cat-7) 20%, transparent); color: var(--cat-7); }
+.lb-ava {
+  width: 32px; height: 32px; border-radius: var(--r-full); flex-shrink: 0;
+  display: inline-grid; place-items: center;
+  font-size: var(--fs-sm); font-weight: 750; line-height: 1;
+}
+.lb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.lb-you {
+  font-style: normal; font-size: 10px; margin-left: 6px; padding: 1px 6px;
+  border-radius: var(--r-full); background: var(--accent-soft); color: var(--accent-ink);
+}
+.lb-m {
+  display: inline-flex; align-items: center; gap: 3px;
+  font-family: var(--font-num); font-size: var(--fs-xs); color: var(--text-2);
+}
+.lb-m svg { width: 11px; height: 11px; opacity: .7; }
+.lb-score { text-align: right; font-weight: 750; font-size: var(--fs-md); letter-spacing: -.02em; }
+
+.lb-me { display: flex; align-items: center; gap: var(--sp-4); flex-wrap: wrap; }
+.lb-me-place {
+  display: flex; flex-direction: column; font-family: var(--font-num);
+  font-size: var(--fs-2xl); font-weight: 800; letter-spacing: -.04em; color: var(--accent-ink);
+}
+.lb-me-place span {
+  font-family: var(--font-sans); font-size: var(--fs-xs); font-weight: 600;
+  letter-spacing: 0; color: var(--text-3);
+}
+.lb-me-mid { display: flex; align-items: center; gap: var(--sp-3); margin-right: auto; }
+.lb-me-mid b { display: block; font-size: var(--fs-md); }
+.lb-me-mid em { font-style: normal; }
+
+.lb-det-head, .lb-det {
+  display: grid; grid-template-columns: minmax(0, 1fr) 90px 60px 70px;
+  gap: var(--sp-2); align-items: center; padding: 7px 0;
+  border-bottom: 1px dashed var(--line); font-size: var(--fs-sm);
+}
+.lb-det-head {
+  font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .06em;
+  color: var(--text-3); font-weight: 700; border-bottom: 1px solid var(--line);
+}
+.lb-det-k { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.lb-det-k svg { width: 13px; height: 13px; opacity: .7; }
+.lb-det-v, .lb-det-r, .lb-det-p { text-align: right; font-size: var(--fs-xs); color: var(--text-2); }
+.lb-det-p { color: var(--text); font-weight: 750; }
+.lb-det.total { border-bottom: none; font-weight: 750; padding-top: var(--sp-3); }
+
+.lb-priv { display: flex; flex-direction: column; gap: var(--sp-3); }
+.lb-switch { display: flex; align-items: flex-start; gap: var(--sp-3); cursor: pointer; position: relative; }
+.lb-switch input {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  opacity: 0; margin: 0; cursor: pointer;
+}
+.lb-track {
+  width: 42px; height: 24px; border-radius: var(--r-full); flex-shrink: 0; margin-top: 2px;
+  background: var(--surface-3); border: 1px solid var(--line-2);
+  display: flex; align-items: center; padding: 2px; transition: background var(--t-fast), border-color var(--t-fast);
+}
+.lb-knob {
+  width: 18px; height: 18px; border-radius: 50%; background: var(--text-3);
+  transition: transform var(--t-fast), background var(--t-fast);
+}
+.lb-switch input:checked + .lb-track { background: var(--accent-soft); border-color: var(--accent); }
+.lb-switch input:checked + .lb-track .lb-knob { transform: translateX(18px); background: var(--accent); }
+.lb-switch input:focus-visible + .lb-track { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lb-priv-txt { display: flex; flex-direction: column; gap: 2px; }
+.lb-priv-txt b { font-size: var(--fs-md); }
+.lb-priv-txt em { font-style: normal; font-size: var(--fs-sm); color: var(--text-2); }
+
 /* ---------- Адаптив экранов ---------- */
 @media (max-width: 900px) {
   .hero { flex-direction: column; align-items: flex-start; gap: var(--sp-4); }
@@ -1014,6 +1109,8 @@ ul, ol { list-style: none; }
   .hrow .hcells { grid-column: 1 / -1; }
   .hbar { grid-template-columns: minmax(80px, 1fr) 1fr 44px; }
   .hbar-s { display: none; }
+  .lb-row { grid-template-columns: 30px 30px minmax(0, 1fr) repeat(2, 52px) 72px; }
+  .lb-row > span:nth-child(6), .lb-row > span:nth-child(7) { display: none; }
 }
 @media (max-width: 620px) {
   .top { padding: var(--sp-3) var(--sp-4); }
@@ -1028,6 +1125,14 @@ ul, ol { list-style: none; }
   .notes { grid-template-columns: 1fr; }
   .gcard { padding: var(--sp-3) var(--sp-4); }
   .ach-grid { grid-template-columns: 1fr 1fr; }
+  .lb-row { grid-template-columns: 30px 30px minmax(0, 1fr) 68px; gap: var(--sp-2); }
+  .lb-row .lb-m { display: none; }
+  .lb-head > span:nth-child(4), .lb-head > span:nth-child(5),
+  .lb-head > span:nth-child(6), .lb-head > span:nth-child(7) { display: none; }
+  .lb-ava { width: 30px; height: 30px; }
+  .lb-det-head, .lb-det { grid-template-columns: minmax(0, 1fr) 74px 44px 56px; }
+  .lb-me { gap: var(--sp-3); }
+  .lb-me-place { font-size: var(--fs-xl); }
   .hright { min-width: 0; gap: 2px; }
   .hbar-s { display: none; }
   .hbar { grid-template-columns: 1fr auto; }
@@ -1374,7 +1479,7 @@ ul, ol { list-style: none; }
   function blank() {
     return {
       version: 1, createdAt: U.dateKey(),
-      settings: { name: '', theme: 'dark', accent: 'indigo', dayTarget: 70, xp: true, weekStart: 1 },
+      settings: { name: '', avatar: '', theme: 'dark', accent: 'indigo', dayTarget: 70, xp: true, weekStart: 1 },
       habits: [], tasks: [], goals: [], priorities: [],
       notes: [], thoughts: {}, retros: {}, closes: {},
       xp: { total: 0, log: [] }, achievements: {},
@@ -2251,6 +2356,7 @@ window.VECTOR_CONFIG = {
           expiresAt: Date.now() + ((r.expires_in || 3600) * 1000)
         };
         saveSession(s);
+        if (App.leaders) App.leaders.reset();
         return syncAfterLogin(s.userId);
       });
   }
@@ -2269,6 +2375,7 @@ window.VECTOR_CONFIG = {
         expiresAt: Date.now() + ((r.expires_in || 3600) * 1000)
       };
       saveSession(s);
+      if (App.leaders) App.leaders.reset();
       return syncAfterLogin(s.userId);
     });
   }
@@ -2280,6 +2387,7 @@ window.VECTOR_CONFIG = {
     _lastRemote = null;
     saveSession(null);
     if (!s) return Promise.resolve();
+    if (App.leaders) App.leaders.reset();
     return raw('/auth/v1/logout', { method: 'POST', token: s.accessToken })
       .catch(function () { /* токен мог уже истечь */ });
   }
@@ -2389,6 +2497,42 @@ window.VECTOR_CONFIG = {
     if (_pollTimer) { clearInterval(_pollTimer); _pollTimer = null; }
   }
 
+  /* ---------------- Таблица лидеров ---------------- */
+  var LB_FIELDS = 'user_id,display_name,avatar,opt_in,score,tasks_done,habits_done,regularity,progress,details,updated_at';
+
+  function myLeaderboardProfile() {
+    var uid = userId();
+    if (!uid) return Promise.reject(new Error('Нужно войти в аккаунт'));
+    return api('/rest/v1/leaderboard_profiles?select=' + LB_FIELDS + '&user_id=eq.' + uid + '&limit=1')
+      .then(function (rows) { return rows && rows[0] ? rows[0] : null; });
+  }
+
+  /* Публичный топ + своя строка (даже если opt_in = false) + число публичных выше меня */
+  function leaderboard(limit) {
+    var uid = userId();
+    if (!uid) return Promise.reject(new Error('Нужно войти в аккаунт'));
+    limit = limit || 100;
+    return Promise.all([
+      api('/rest/v1/leaderboard_profiles?select=' + LB_FIELDS + '&opt_in=eq.true&order=score.desc,updated_at.asc&limit=' + limit),
+      myLeaderboardProfile()
+    ]).then(function (res) {
+      var pub = res[0] || [];
+      var me = res[1];
+      if (!me) return { public: pub, me: null, aboveCount: 0 };
+      return api('/rest/v1/leaderboard_profiles?select=user_id&opt_in=eq.true&score=gt.' + (me.score || 0))
+        .then(function (above) {
+          return { public: pub, me: me, aboveCount: (above || []).length };
+        });
+    });
+  }
+
+  function setLeaderboardOptIn(on) {
+    return api('/rest/v1/rpc/set_leaderboard_opt_in', {
+      method: 'POST',
+      body: { p_opt_in: !!on }
+    });
+  }
+
   /* ---------------- Public API ---------------- */
   App.sync = {
     init: function (url, key) {
@@ -2419,6 +2563,9 @@ window.VECTOR_CONFIG = {
     },
     startPolling: startPolling,
     stopPolling: stopPolling,
+    leaderboard: leaderboard,
+    myLeaderboardProfile: myLeaderboardProfile,
+    setLeaderboardOptIn: setLeaderboardOptIn,
     cfg: function () {
       var s = session();
       return { userId: s ? s.userId : null, email: s ? s.email : null };
@@ -4801,6 +4948,288 @@ window.VECTOR_CONFIG = {
 
 </script>
 <script>
+/* ==== js/views/leaders.js ==== */
+/* ============================================================
+   ВЕКТОР · Экран «ЛИДЕРЫ»
+   Публичный рейтинг по агрегатам. Доступ — только авторизованным.
+   Личные задачи и заметки в рейтинг не попадают: сервер считает
+   баллы сам и отдаёт лишь цифры.
+   ============================================================ */
+(function (App) {
+  'use strict';
+  var U = App.utils, I = App.icons, S = App.store, C = App.ui;
+
+  var cached = null;      /* последний успешный ответ: чтобы не мигать при перерендере */
+  var pending = null;     /* один общий запрос, если обновление запросили дважды */
+  var gen = 0;            /* растёт при выходе/входе: старые ответы не должны попадать в кэш */
+
+  function initial(name) {
+    var s = String(name || '').trim();
+    return s ? s.charAt(0).toUpperCase() : '?';
+  }
+
+  function avatarHTML(p, size) {
+    var emoji = (p && p.avatar || '').trim();
+    var color = C.catColor((p && (p.display_name || p.user_id)) || '?');
+    var style = 'width:' + size + 'px;height:' + size + 'px;background:color-mix(in srgb,' + color + ' 18%,transparent);color:' + color;
+    return '<span class="lb-ava" style="' + style + '">' + (emoji ? U.esc(emoji) : U.esc(initial(p && p.display_name))) + '</span>';
+  }
+
+  function placeBadge(n) {
+    var cls = n === 1 ? ' gold' : n === 2 ? ' silver' : n === 3 ? ' bronze' : '';
+    return '<span class="lb-place' + cls + '">' + (n >= 1 && n <= 3 ? I.icon('award', 13) : '') + n + '</span>';
+  }
+
+  function fmtScore(n) {
+    var v = Math.round(Number(n) || 0);
+    return String(v).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00A0');
+  }
+
+  function ago(iso) {
+    if (!iso) return '';
+    var t = Date.parse(iso);
+    if (!t) return '';
+    var mins = Math.round((Date.now() - t) / 60000);
+    if (mins < 1) return 'только что';
+    if (mins < 60) return mins + ' мин назад';
+    var h = Math.round(mins / 60);
+    if (h < 24) return h + ' ч назад';
+    return Math.round(h / 24) + ' дн назад';
+  }
+
+  /* ---------- строка рейтинга ---------- */
+  function rowHTML(p, rank, isMe) {
+    return '<div class="lb-row' + (isMe ? ' me' : '') + '">' +
+      placeBadge(rank) +
+      avatarHTML(p, 32) +
+      '<span class="lb-name">' + U.esc(p.display_name || 'Участник') +
+        (isMe ? '<em class="lb-you">это ты</em>' : '') + '</span>' +
+      '<span class="lb-m" title="Выполненные задачи">' + I.icon('check', 12) + (p.tasks_done || 0) + '</span>' +
+      '<span class="lb-m" title="Отметки привычек">' + I.icon('flame', 12) + (p.habits_done || 0) + '</span>' +
+      '<span class="lb-m" title="Регулярность, %">' + I.icon('cal', 12) + (p.regularity || 0) + '%</span>' +
+      '<span class="lb-m" title="Общий прогресс, %">' + I.icon('target', 12) + (p.progress || 0) + '%</span>' +
+      '<span class="lb-score mono">' + fmtScore(p.score) + '</span>' +
+    '</div>';
+  }
+
+  /* ---------- разбор начисления баллов ---------- */
+  var CRITERIA = [
+    { key: 'tasks', label: 'Выполненные задачи', unit: 'шт', icon: 'check' },
+    { key: 'habits', label: 'Привычки', unit: 'отметок', icon: 'flame' },
+    { key: 'regularity', label: 'Регулярность', unit: '% активных дней', icon: 'cal' },
+    { key: 'progress', label: 'Общий прогресс', unit: '% выполнения', icon: 'target' }
+  ];
+
+  function detailsHTML(me) {
+    var d = (me && me.details) || {};
+    var rows = CRITERIA.map(function (c) {
+      var x = d[c.key] || {};
+      var value = x.value != null ? x.value : 0;
+      var points = x.points != null ? x.points : 0;
+      var rate = x.rate != null ? x.rate : 0;
+      return '<div class="lb-det">' +
+        '<span class="lb-det-k">' + I.icon(c.icon, 13) + U.esc(c.label) + '</span>' +
+        '<span class="lb-det-v mono">' + value + ' ' + U.esc(c.unit) + '</span>' +
+        '<span class="lb-det-r mono">× ' + rate + '</span>' +
+        '<span class="lb-det-p mono">' + points + '</span>' +
+      '</div>';
+    }).join('');
+
+    return C.card({ title: 'Из чего сложились мои баллы', icon: 'chart', note: 'считает сервер' },
+      '<div class="lb-det-head"><span>Показатель</span><span>Значение</span><span>Вес</span><span>Баллы</span></div>' +
+      rows +
+      '<div class="lb-det total"><span>Итого</span><span></span><span></span><span class="mono">' + fmtScore(me && me.score) + '</span></div>' +
+      '<p class="text-xs text-3 mt-2">Баллы пересчитываются при каждом сохранении данных, поэтому рейтинг всегда актуален. Считаются только агрегаты — сами задачи и заметки никто не видит.</p>');
+  }
+
+  function toggleHTML(me) {
+    var on = !!(me && me.opt_in);
+    return C.card({ title: 'Приватность', icon: 'eye' },
+      '<div class="lb-priv">' +
+        '<label class="lb-switch">' +
+          '<input type="checkbox" id="lb-opt"' + (on ? ' checked' : '') + '>' +
+          '<span class="lb-track"><span class="lb-knob"></span></span>' +
+          '<span class="lb-priv-txt"><b>Участвовать в таблице лидеров</b>' +
+            '<em>' + (on
+              ? 'Профиль виден другим участникам: имя, аватар и баллы.'
+              : 'Профиль скрыт от других. Ты видишь таблицу и своё место, но в публичном рейтинге тебя нет.') + '</em>' +
+          '</span>' +
+        '</label>' +
+        '<p class="text-xs text-3">Статистика при отключении не удаляется — она остаётся в аккаунте и на сервере.</p>' +
+      '</div>');
+  }
+
+  /* ---------- данные ---------- */
+  function load(force) {
+    if (pending) return pending;
+    if (cached && !force) return Promise.resolve(cached);
+    var my = gen;
+    pending = App.sync.leaderboard(100).then(function (res) {
+      if (my === gen) { cached = res; pending = null; }
+      return res;
+    }).catch(function (e) {
+      if (my === gen) pending = null;
+      throw e;
+    });
+    return pending;
+  }
+
+  function bodyHTML(state) {
+    if (state.kind === 'loading') {
+      return C.card({ title: 'Лидеры', icon: 'award', note: 'загружаю рейтинг' },
+        '<p class="text-sm text-2">Считаем баллы…</p>');
+    }
+    if (state.kind === 'noserver') {
+      return C.card({ title: 'Лидеры', icon: 'award', note: 'сервер не настроен' },
+        '<p class="text-sm text-2">Рейтинг работает через сервер синхронизации. Сейчас он не подключён.</p>');
+    }
+    if (state.kind === 'noauth') {
+      return C.card({ title: 'Нужен аккаунт', icon: 'award' },
+        '<div class="stack">' +
+          '<p class="text-sm text-2">Таблица лидеров общая для всех участников, поэтому нужен вход. Создай аккаунт в настройках — данные и место в рейтинге появятся сами.</p>' +
+          '<button class="btn btn--sm btn--primary" id="lb-goset">Открыть настройки</button>' +
+        '</div>');
+    }
+    if (state.kind === 'error') {
+      return C.card({ title: 'Не удалось загрузить', icon: 'x', note: 'сервер ответил ошибкой' },
+        '<div class="stack">' +
+          '<p class="text-sm text-2">' + U.esc(state.error || 'Проверь соединение и попробуй снова.') + '</p>' +
+          (state.setup
+            ? '<p class="text-xs text-3">Открой Supabase → SQL Editor, вставь содержимое файла <b>supabase-setup.sql</b> и нажми Run. Потом вернись сюда и нажми «Повторить».</p>'
+            : '') +
+          '<button class="btn btn--sm" id="lb-retry">Повторить</button>' +
+        '</div>');
+    }
+
+    var res = state.data || {};
+    var pub = res.public || [];
+    var me = res.me;
+    var myPlace = me ? (res.aboveCount || 0) + 1 : null;
+
+    /* Моё место может не попасть в топ-100 — отдельная карточка решает это. */
+    var meCard = me
+      ? C.card({ title: 'Моё место', icon: 'star', note: 'обновлено ' + ago(me.updated_at) },
+          '<div class="lb-me">' +
+            '<div class="lb-me-place">' + (myPlace != null ? '#' + myPlace : '—') +
+              '<span>' + (me.opt_in ? 'в публичном рейтинге' : 'скрыто от других') + '</span></div>' +
+            '<div class="lb-me-mid">' + avatarHTML(me, 40) +
+              '<div><b>' + U.esc(me.display_name || 'Участник') + '</b>' +
+              '<em class="text-xs text-3">' + fmtScore(me.score) + ' баллов</em></div>' +
+            '</div>' +
+            '<button class="btn btn--sm" id="lb-refresh">' + I.icon('zap', 14) + ' Обновить</button>' +
+          '</div>')
+      : C.card({ title: 'Моё место', icon: 'star' },
+          '<p class="text-sm text-2">Данных пока нет: отметь задачи или привычки — сервер посчитает баллы при следующей синхронизации.</p>');
+
+    var topHTML = pub.length
+      ? '<div class="lb-table">' +
+          '<div class="lb-row lb-head">' +
+            '<span>#</span><span></span><span>Участник</span>' +
+            '<span title="Задачи">' + I.icon('check', 12) + '</span>' +
+            '<span title="Привычки">' + I.icon('flame', 12) + '</span>' +
+            '<span title="Регулярность">' + I.icon('cal', 12) + '</span>' +
+            '<span title="Прогресс">' + I.icon('target', 12) + '</span>' +
+            '<span>Баллы</span>' +
+          '</div>' +
+          pub.map(function (p, i) { return rowHTML(p, i + 1, !!me && p.user_id === me.user_id); }).join('') +
+        '</div>'
+      : C.empty('award', 'Публичный рейтинг пока пуст. Включи участие — и стань первым.');
+
+    return meCard +
+      C.card({ title: 'Топ участников', icon: 'award', note: pub.length ? pub.length + ' в рейтинге' : '' },
+        topHTML + '<p class="text-xs text-3 mt-2">Видны только имя, аватар и агрегированные показатели. Задачи, привычки, цели и дневник остаются личными.</p>') +
+      detailsHTML(me) +
+      toggleHTML(me);
+  }
+
+  function paint(host, state) {
+    host.innerHTML = '<div class="view-inner" style="max-width:900px">' + bodyHTML(state) + '</div>';
+    wire(host);
+  }
+
+  function errorState(e) {
+    var msg = (e && e.message) || '';
+    var missing = /leaderboard_profiles|schema cache|does not exist|Could not find the function|set_leaderboard_opt_in/i.test(msg);
+    return {
+      kind: 'error',
+      setup: missing,
+      error: missing
+        ? 'Таблица лидеров ещё не создана в базе данных (или не применена миграция).'
+        : (msg || 'Проверь соединение и попробуй снова.')
+    };
+  }
+
+  function wire(host) {
+    var go = U.$('#lb-goset', host);
+    if (go) go.addEventListener('click', function () { App.router.go('settings'); });
+
+    var retry = U.$('#lb-retry', host);
+    if (retry) retry.addEventListener('click', function () { refresh(host, { force: true }); });
+
+    var ref = U.$('#lb-refresh', host);
+    if (ref) ref.addEventListener('click', function () { refresh(host, { force: true, toast: true }); });
+
+    var opt = U.$('#lb-opt', host);
+    if (opt) opt.addEventListener('change', function () {
+      var enabled = opt.checked;
+      opt.disabled = true;
+      App.sync.setLeaderboardOptIn(enabled).then(function () {
+        C.toast(enabled ? 'Участие включено — профиль виден другим' : 'Участие выключено — профиль скрыт', 'ok', 3200);
+        cached = null;
+        refresh(host, { force: true, silent: true });
+      }).catch(function (e) {
+        opt.disabled = false;
+        opt.checked = !enabled;
+        C.toast((e && e.message) || 'Не получилось сохранить', 'bad', 4500);
+      });
+    });
+  }
+
+  /* opts: force — не брать кэш; silent — не показывать «загружаю» и не ронять
+     уже показанный рейтинг при сетевой ошибке; toast — сообщить об ошибке. */
+  function refresh(host, opts) {
+    opts = opts || {};
+    var Sy = App.sync;
+    if (!Sy || !Sy.ready()) return paint(host, { kind: 'noserver' });
+    if (!Sy.cfg().userId) return paint(host, { kind: 'noauth' });
+
+    var my = gen;
+    var prev = cached ? JSON.stringify(cached) : '';
+    var showLoading = !cached && !opts.silent;
+    if (showLoading) paint(host, { kind: 'loading' });
+
+    load(opts.force).then(function (res) {
+      if (my !== gen) return;
+      if (showLoading || prev !== JSON.stringify(res)) {
+        paint(host, { kind: 'ok', data: res });
+      }
+    }).catch(function (e) {
+      if (my !== gen) return;
+      if (cached) {
+        if (opts.toast) C.toast((e && e.message) || 'Не удалось обновить', 'bad', 4000);
+        return;
+      }
+      paint(host, errorState(e));
+    });
+  }
+
+  App.router.register({
+    id: 'leaders', title: 'Лидеры', icon: 'award', group: 'Анализ',
+
+    render: function (host) {
+      var Sy = App.sync;
+      if (!Sy || !Sy.ready()) return paint(host, { kind: 'noserver' });
+      if (!Sy.cfg().userId) return paint(host, { kind: 'noauth' });
+      if (cached) paint(host, { kind: 'ok', data: cached });
+      refresh(host, { force: true, silent: !!cached });
+    }
+  });
+
+  App.leaders = { reset: function () { gen++; cached = null; pending = null; } };
+})(window.App = window.App || {});
+
+</script>
+<script>
 /* ==== js/views/settings.js ==== */
 /* ============================================================
    ВЕКТОР · Экран «НАСТРОЙКИ» + экспорт/импорт
@@ -5000,6 +5429,9 @@ window.VECTOR_CONFIG = {
             '<div class="form-grid">' +
               '<div class="field"><label>Как к тебе обращаться</label>' +
                 '<input class="input" id="sname" value="' + U.esc(s.name || '') + '" placeholder="Имя"></div>' +
+              '<div class="field"><label>Аватар в таблице лидеров</label>' +
+                '<input class="input" id="savatar" value="' + U.esc(s.avatar || '') + '" maxlength="4" placeholder="😊 или 2 буквы">' +
+                '<span class="hint">Один символ или эмодзи. Пусто — первая буква имени</span></div>' +
               '<div class="field"><label>Порог «продуктивный день», %</label>' +
                 '<input class="input" id="starget" type="number" min="10" max="100" value="' + (s.dayTarget || 70) + '">' +
                 '<span class="hint">От этого зависит серия (streak)</span></div>' +
@@ -5044,8 +5476,10 @@ window.VECTOR_CONFIG = {
       U.$('#saveprof', host).addEventListener('click', function () {
         S.set(function (st) {
           st.settings.name = U.$('#sname', host).value.trim();
+          st.settings.avatar = U.$('#savatar', host).value.trim();
           st.settings.dayTarget = U.clamp(Number(U.$('#starget', host).value) || 70, 10, 100);
         });
+        if (App.leaders) App.leaders.reset();
         C.toast('Настройки сохранены', 'ok');
         App.router.render();
       });
